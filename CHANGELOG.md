@@ -32,6 +32,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (root is fine). On macOS a new file takes the inheritable ACL entries of its directory,
   and mode 0600 does not limit them, so that user could read the exported secrets.
 
+### Fixed
+
+- Tab completion no longer offers a flag that is already on the line, such as a second
+  `--reveal` or `--force`. For one more `--gpg KEY`, type `--g` and press Tab.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

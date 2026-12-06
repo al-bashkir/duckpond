@@ -93,6 +93,26 @@ pub fn registration_request(complete: Option<&OsStr>, args: &[OsString]) -> bool
             .is_none()
 }
 
+/// The completion command for `args`: a flag already on the line is hidden, so the menu leaves
+/// it out, but a typed prefix still completes it (a second `--gpg KEY`). clap's own parser
+/// decides what is on the line; a line it cannot read hides nothing.
+pub fn hide_given(cmd: clap::Command, args: &[OsString]) -> clap::Command {
+    use clap::parser::ValueSource;
+    let words = args.iter().skip_while(|a| *a != "--").skip(1);
+    let Ok(matches) = cmd.clone().ignore_errors(true).try_get_matches_from(words) else {
+        return cmd;
+    };
+    let Some((name, m)) = matches.subcommand() else {
+        return cmd;
+    };
+    let given = |a: &clap::Arg| {
+        !a.is_positional() && m.value_source(a.get_id().as_str()) == Some(ValueSource::CommandLine)
+    };
+    cmd.mut_subcommand(name, |sub| {
+        sub.mut_args(|a| if given(&a) { a.hide(true) } else { a })
+    })
+}
+
 fn registration(shell: &dyn EnvCompleter) -> Result<String> {
     let mut buf = Vec::new();
     shell.write_registration(VAR, NAME, NAME, NAME, &mut buf)?;

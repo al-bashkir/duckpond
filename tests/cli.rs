@@ -723,6 +723,34 @@ fn complete(e: &Env, shell: &str, words: &[&str]) -> Vec<String> {
 }
 
 #[test]
+fn completion_leaves_out_flags_already_given() {
+    let e = Env::new();
+    // zsh writes "flag:help", bash only the flag
+    let offers = |got: &[String], flag: &str| {
+        got.iter()
+            .any(|c| c == flag || c.starts_with(&format!("{flag}:")))
+    };
+    for shell in ["bash", "zsh"] {
+        let got = complete(&e, shell, &["list", "P", "--reveal", ""]);
+        assert!(!offers(&got, "--reveal"), "{shell}: {got:?}");
+        let got = complete(&e, shell, &["set", "P", "N", "--comment", "x", ""]);
+        assert!(!offers(&got, "--comment"), "{shell}: {got:?}");
+        assert!(offers(&got, "--expires"), "{shell}: {got:?}");
+        let got = complete(&e, shell, &["export", "P", "-o", "f", ""]);
+        assert!(
+            !offers(&got, "-o") && !offers(&got, "--output"),
+            "{shell}: {got:?}"
+        );
+        assert!(offers(&got, "--force"), "{shell}: {got:?}");
+        let got = complete(&e, shell, &["create", "X", "--gpg", ""]);
+        assert!(!offers(&got, "--gpg"), "{shell}: {got:?}");
+        // --gpg takes more keys: a typed prefix still completes it
+        let got = complete(&e, shell, &["create", "X", "--gpg", "A", "--g"]);
+        assert!(offers(&got, "--gpg"), "{shell}: {got:?}");
+    }
+}
+
+#[test]
 fn completion_lists_profile_names_without_a_passphrase() {
     let mut e = Env::new();
     e.ok(&["create", SPACED], "");
