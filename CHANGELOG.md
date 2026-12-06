@@ -31,6 +31,10 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `export -o` and the store refuse to write in a directory that belongs to another user
   (root is fine). On macOS a new file takes the inheritable ACL entries of its directory,
   and mode 0600 does not limit them, so that user could read the exported secrets.
+- age 0.13, with `curve25519-dalek` 5.1 (RUSTSEC-2026-0620) and `crypto-bigint` 0.7
+  (RUSTSEC-2026-0387). duckpond was not affected: the faulty code is built only on nightly
+  Rust or serves age key types that duckpond does not use. Profiles written before still
+  open, and older versions open new profiles.
 
 ### Fixed
 
