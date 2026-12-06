@@ -285,7 +285,7 @@ uid:r::::1795351498::00::Revoked <rev@example.invalid>::::::::::0:
 
     #[test]
     fn age_non_scrypt_file_is_rejected_without_prompt() {
-        use age::x25519::Identity;
+        use age::pq::Identity;
         let key = Identity::generate();
         let cipher = age::encrypt(&key.to_public(), b"x").unwrap();
         let err = decrypt(&cipher, || panic!("must not prompt")).unwrap_err();
