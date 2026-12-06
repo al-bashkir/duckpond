@@ -74,7 +74,7 @@ fn main() {
         eprintln!("duckpond: error: set up completion with `duckpond init SHELL`");
         std::process::exit(2);
     }
-    CompleteEnv::with_factory(cli::command)
+    CompleteEnv::with_factory(|| init::hide_given(cli::command(), &args))
         .var(init::VAR)
         .shells(init::SHELLS)
         .completer(init::NAME)
