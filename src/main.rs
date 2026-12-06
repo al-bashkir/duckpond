@@ -46,6 +46,28 @@ fn run(command: Command) -> Result<()> {
     }
 }
 
+/// clap quotes command-line words in its errors as they are, and a glob can pass a crafted
+/// file name: escape them like the errors of `run`. The usage text is our own and keeps its style.
+fn escaped(mut e: clap::Error) -> clap::Error {
+    use clap::error::ContextValue as V;
+    let words: Vec<_> = e.context().map(|(k, v)| (k, v.clone())).collect();
+    for (kind, value) in words {
+        let value = match value {
+            V::String(s) => V::String(vars::escape(&s)),
+            V::Strings(l) => V::Strings(l.iter().map(|s| vars::escape(s)).collect()),
+            // tips such as "to pass 'WORD' as a value" quote the word
+            V::StyledStrs(l) => V::StyledStrs(
+                l.iter()
+                    .map(|s| vars::escape(&s.to_string()).into())
+                    .collect(),
+            ),
+            v => v,
+        };
+        e.insert(kind, value);
+    }
+    e
+}
+
 fn main() {
     let args: Vec<_> = std::env::args_os().collect();
     if init::registration_request(std::env::var_os(init::VAR).as_deref(), &args) {
@@ -57,7 +79,10 @@ fn main() {
         .shells(init::SHELLS)
         .completer(init::NAME)
         .complete();
-    let cli = Cli::from_arg_matches(&cli::command().get_matches()).unwrap_or_else(|e| e.exit());
+    let matches = cli::command()
+        .try_get_matches()
+        .unwrap_or_else(|e| escaped(e).exit());
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| escaped(e).exit());
     if let Err(e) = run(cli.command) {
         // Errors quote file names, program names and gpg or age text: one line, escaped, here.
         let line = e.to_string().replace('\n', "; ");

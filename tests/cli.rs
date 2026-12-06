@@ -508,6 +508,36 @@ fn errors_escape_control_characters() {
     assert!(err.contains("format.; Have"), "{err}");
 }
 
+/// clap's own usage errors quote the word too. CLICOLOR_FORCE keeps the bytes that a color
+/// terminal gets: on a pipe anstream strips escape sequences and would hide a leak.
+#[test]
+fn usage_errors_escape_control_characters() {
+    let e = Env::new();
+    let name = "x\u{1b}]0;T\u{7}\r\u{9b}2J";
+    // An unknown --word also comes back in the tip "to pass '--WORD' as a value".
+    let flag = format!("--{name}");
+    for args in [
+        &["import", "P", "a.env", name][..],
+        &["export", "P", name],
+        &["list", name],
+        &["list", &flag],
+        &[name],
+    ] {
+        let mut c = e.command(env!("CARGO_BIN_EXE_duckpond"));
+        c.env("CLICOLOR_FORCE", "1").args(args);
+        let o = run(c, "");
+        assert_eq!(o.code, 2, "{args:?}: {}", o.stderr);
+        for raw in ["\u{1b}]0;T", "\u{7}", "\r", "\u{9b}"] {
+            assert!(!o.stderr.contains(raw), "{args:?}: {:?}", o.stderr);
+        }
+        assert!(
+            o.stderr.contains("x\\u{1b}]0;T"),
+            "{args:?}: {:?}",
+            o.stderr
+        );
+    }
+}
+
 #[test]
 fn launch_runs_with_vars_and_propagates_exit() {
     let e = Env::new();

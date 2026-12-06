@@ -22,6 +22,9 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - zsh: TAB puts a name in double quotes only if it is plain ASCII. In a GBK or Big5
   locale, a CJK letter can end in the byte of a backtick, so a crafted file name went into
   double quotes with a live command substitution.
+- Usage errors (an unknown argument, an invalid name) show control characters escaped,
+  like the other error messages. Before, `duckpond import P *.env` with a crafted second
+  file name sent its escape sequences to the terminal.
 
 ## [0.2.0] - 2026-11-28
 
