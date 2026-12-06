@@ -141,6 +141,9 @@ so secrets do not land in your scrollback by mistake.
   you declare as an integer in your own shell rc file is not on this list.
 - Dotenv import/export is raw `NAME=value` per line (Docker `--env-file` rules: no quote
   removal). Export refuses values that contain line breaks.
+- `export -o` and the store write files only in a directory that belongs to you or to
+  root. The owner of a directory can give others access to new files in it (on macOS, an
+  inherited ACL entry is not limited by mode 0600).
 
 ## Glossary
 
