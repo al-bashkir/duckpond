@@ -730,23 +730,56 @@ fn completion_leaves_out_flags_already_given() {
         got.iter()
             .any(|c| c == flag || c.starts_with(&format!("{flag}:")))
     };
-    for shell in ["bash", "zsh"] {
-        let got = complete(&e, shell, &["list", "P", "--reveal", ""]);
-        assert!(!offers(&got, "--reveal"), "{shell}: {got:?}");
-        let got = complete(&e, shell, &["set", "P", "N", "--comment", "x", ""]);
-        assert!(!offers(&got, "--comment"), "{shell}: {got:?}");
-        assert!(offers(&got, "--expires"), "{shell}: {got:?}");
-        let got = complete(&e, shell, &["export", "P", "-o", "f", ""]);
-        assert!(
-            !offers(&got, "-o") && !offers(&got, "--output"),
-            "{shell}: {got:?}"
-        );
-        assert!(offers(&got, "--force"), "{shell}: {got:?}");
-        let got = complete(&e, shell, &["create", "X", "--gpg", ""]);
-        assert!(!offers(&got, "--gpg"), "{shell}: {got:?}");
+    // A line in completion is often not a valid command yet: --help, an unknown flag or a bad
+    // value must not stop the flags after them from being left out.
+    let cases: &[(&[&str], &[&str], &[&str])] = &[
+        (&["list", "P", "--reveal", ""], &["--reveal"], &["--help"]),
+        (
+            &["list", "--bogus", "--reveal", ""],
+            &["--reveal"],
+            &["--help"],
+        ),
+        (
+            &["list", "--reveal", "--help", ""],
+            &["--reveal", "--help"],
+            &[],
+        ),
+        (
+            &["create", "--gpg", "--help", ""],
+            &["--gpg", "--help"],
+            &[],
+        ),
+        (&["create", "-h", "--gpg", ""], &["--gpg", "--help"], &[]),
+        (
+            &["delete", "P", "--yes", "-h", ""],
+            &["--yes", "--help"],
+            &[],
+        ),
+        (
+            &["set", "P", "N", "--expires", "bad", "--comment", "x", ""],
+            &["--expires", "--comment"],
+            &["--keep-value"],
+        ),
+        (&["export", "P", "-o", "f", ""], &["--output"], &["--force"]),
+        (&["export", "P", "-ofile", ""], &["--output"], &["--force"]),
+        (
+            &["export", "P", "--output=f", ""],
+            &["--output"],
+            &["--force"],
+        ),
         // --gpg takes more keys: a typed prefix still completes it
-        let got = complete(&e, shell, &["create", "X", "--gpg", "A", "--g"]);
-        assert!(offers(&got, "--gpg"), "{shell}: {got:?}");
+        (&["create", "X", "--gpg", "A", "--g"], &[], &["--gpg"]),
+    ];
+    for shell in ["bash", "zsh"] {
+        for (line, absent, present) in cases {
+            let got = complete(&e, shell, line);
+            for flag in *absent {
+                assert!(!offers(&got, flag), "{shell} {line:?}: {flag} in {got:?}");
+            }
+            for flag in *present {
+                assert!(offers(&got, flag), "{shell} {line:?}: no {flag} in {got:?}");
+            }
+        }
     }
 }
 
@@ -847,6 +880,25 @@ fn zsh_double_quotes_only_ascii_names() {
 /// zsh writes a name with a space in double quotes, as a user would type it. A word the user
 /// began with a backslash, and a value with characters that are not literal in double
 /// quotes, keep zsh's backslashes.
+/// In a real zsh, TAB adds no flag that is already on the line. Before, with every flag of
+/// `create` given, `--gpg` and `--help` came back and zsh wrote their common part `--`.
+#[test]
+fn zsh_tab_adds_no_flag_already_given() {
+    if !usable("zsh") {
+        return;
+    }
+    let e = Env::new();
+    for (typed, want) in [
+        ("duckpond create --gpg ", "duckpond create --gpg --help "),
+        (
+            "duckpond create --gpg --help ",
+            "duckpond create --gpg --help ",
+        ),
+    ] {
+        assert_eq!(zsh_tab(&e, typed), want, "{typed}");
+    }
+}
+
 #[test]
 fn zsh_completion_puts_spaced_names_in_double_quotes() {
     if !usable("zsh") {
