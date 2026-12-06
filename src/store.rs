@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 use std::io::Write;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
@@ -31,13 +31,26 @@ pub fn resolve_dir(
     }
 }
 
-/// Atomic write: temp file (0600) in the same directory, fsync, then rename.
+/// The owner of a directory can give others access to new files in it: on macOS a new file
+/// takes the directory's inheritable ACL entries, and mode 0600 does not limit them. Root is trusted.
+fn foreign_owner(dir_owner: u32, me: u32) -> bool {
+    dir_owner != me && dir_owner != 0
+}
+
+/// Atomic write: temp file (0600) in the same directory, fsync, then rename. The directory must
+/// be the user's or root's; the check runs before any byte is written.
 pub fn write_atomic(path: &Path, bytes: &[u8], clobber: bool) -> Result<()> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    // The new file is ours: std has no getuid.
+    let me = tmp.as_file().metadata()?.uid();
+    if foreign_owner(std::fs::metadata(parent)?.uid(), me) {
+        let dir = parent.display();
+        return Err(format!("{dir} belongs to another user: write in your own directory").into());
+    }
     tmp.write_all(bytes)?;
     tmp.as_file().sync_all()?;
     if clobber {
@@ -138,6 +151,14 @@ mod tests {
 
     fn os(s: &str) -> Option<OsString> {
         Some(s.into())
+    }
+
+    #[test]
+    fn only_another_users_directory_is_foreign() {
+        assert!(!foreign_owner(1000, 1000), "own directory");
+        assert!(!foreign_owner(0, 1000), "root's, such as /tmp");
+        assert!(foreign_owner(1001, 1000), "another user's");
+        assert!(foreign_owner(1000, 0), "root writes in a user's directory");
     }
 
     fn pn(s: &str) -> ProfileName {

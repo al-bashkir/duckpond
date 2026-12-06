@@ -28,6 +28,9 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The GPG key menu of `create --gpg` shows control characters in key user IDs escaped.
   gpg quotes only ASCII controls, so a C1 control (such as U+009B) in an imported key's
   user ID reached the terminal.
+- `export -o` and the store refuse to write in a directory that belongs to another user
+  (root is fine). On macOS a new file takes the inheritable ACL entries of its directory,
+  and mode 0600 does not limit them, so that user could read the exported secrets.
 
 ## [0.2.0] - 2026-11-28
 
