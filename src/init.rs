@@ -77,7 +77,58 @@ pub const NAME: &str = "duckpond";
 pub const VAR: &str = "COMPLETE";
 
 /// clap_complete also has PowerShell and Elvish adapters; `script` patches none of them.
-pub const SHELLS: Shells<'static> = Shells(&[&Bash, &Fish, &Zsh]);
+pub const SHELLS: Shells<'static> = Shells(&[&Fresh(&Bash), &Fresh(&Fish), &Fresh(&Zsh)]);
+
+/// A shell adapter whose menu leaves out the flags already on the line. Hiding them in the
+/// command is not enough: the engine shows hidden candidates again when no other is left
+/// (`create --gpg --help`), so they are taken out of the adapter's output.
+struct Fresh(&'static dyn EnvCompleter);
+
+impl EnvCompleter for Fresh {
+    fn name(&self) -> &'static str {
+        self.0.name()
+    }
+
+    fn is(&self, name: &str) -> bool {
+        self.0.is(name)
+    }
+
+    fn write_registration(
+        &self,
+        var: &str,
+        name: &str,
+        bin: &str,
+        completer: &str,
+        buf: &mut dyn Write,
+    ) -> std::io::Result<()> {
+        self.0.write_registration(var, name, bin, completer, buf)
+    }
+
+    fn write_complete(
+        &self,
+        cmd: &mut clap::Command,
+        args: Vec<OsString>,
+        current_dir: Option<&std::path::Path>,
+        buf: &mut dyn Write,
+    ) -> std::io::Result<()> {
+        let given = given_flags(cmd, &args);
+        let mut out = Vec::new();
+        self.0.write_complete(cmd, args, current_dir, &mut out)?;
+        // Items: bash and zsh split on _CLAP_IFS, fish on lines. After the value comes
+        // ":help" (zsh) or "\thelp" (fish); a flag has no ':' of its own.
+        let sep = match self.0.name() {
+            "fish" => "\n".to_string(),
+            _ => std::env::var("_CLAP_IFS").unwrap_or_else(|_| "\n".into()),
+        };
+        let out = String::from_utf8_lossy(&out);
+        let value = |item: &str| item.split([':', '\t']).next().unwrap_or(item).to_string();
+        let kept: Vec<_> = out
+            .split(sep.as_str())
+            .filter(|item| !given.contains(&value(item)))
+            .collect();
+        buf.write_all(kept.join(&sep).as_bytes())
+    }
+}
 
 /// clap answers `COMPLETE=SHELL duckpond` with its own registration when no word follows the
 /// first `--`. That script lacks the quoting that `script` adds (bash `-o filenames`, zsh
@@ -93,23 +144,56 @@ pub fn registration_request(complete: Option<&OsStr>, args: &[OsString]) -> bool
             .is_none()
 }
 
-/// The completion command for `args`: a flag already on the line is hidden, so the menu leaves
-/// it out, but a typed prefix still completes it (a second `--gpg KEY`). clap's own parser
-/// decides what is on the line; a line it cannot read hides nothing.
-pub fn hide_given(cmd: clap::Command, args: &[OsString]) -> clap::Command {
-    use clap::parser::ValueSource;
-    let words = args.iter().skip_while(|a| *a != "--").skip(1);
-    let Ok(matches) = cmd.clone().ignore_errors(true).try_get_matches_from(words) else {
-        return cmd;
+/// The flags on the line, as the menu writes them (`--long`, `-s`). `args` starts with the
+/// program name. Only the words are read: a line in completion is often not a valid command
+/// yet (`--help`, an unknown flag, a bad value), and clap's parser stops at the first of them.
+/// The word under the cursor does not count, and while it is typed a flag that takes more
+/// values stays, so `--g` still completes a second `--gpg KEY`.
+fn given_flags(cmd: &clap::Command, args: &[OsString]) -> Vec<String> {
+    // bash and zsh pass the cursor's index; fish completes the last word
+    let cursor = std::env::var("_CLAP_COMPLETE_INDEX")
+        .ok()
+        .and_then(|i| i.parse().ok())
+        .unwrap_or(args.len().saturating_sub(1));
+    let typing = args.get(cursor).is_some_and(|w| !w.is_empty());
+    let mut words = (1..args.len())
+        .filter(|&i| i != cursor)
+        .filter_map(|i| args[i].to_str());
+    let Some(sub) = words.find_map(|w| cmd.find_subcommand(w)) else {
+        return Vec::new();
     };
-    let Some((name, m)) = matches.subcommand() else {
-        return cmd;
+    let words: Vec<_> = words.take_while(|w| *w != "--").collect();
+    let repeats = |a: &clap::Arg| matches!(a.get_action(), clap::ArgAction::Append);
+    sub.get_arguments()
+        .filter(|a| named(a, &words) && !(typing && repeats(a)))
+        .flat_map(|a| {
+            let longs = a.get_long_and_visible_aliases().unwrap_or_default();
+            let shorts = a.get_short_and_visible_aliases().unwrap_or_default();
+            let longs = longs.into_iter().map(|l| format!("--{l}"));
+            longs.chain(shorts.into_iter().map(|s| format!("-{s}")))
+        })
+        .collect()
+}
+
+/// Whether a word names flag `a`: `--long`, `--long=VALUE`, `-s` or `-sVALUE`.
+// shortcut: in a cluster such as `-hx` only the first flag counts; read each letter if duckpond
+// gets short flags that take no value besides -h.
+fn named(a: &clap::Arg, words: &[&str]) -> bool {
+    let long = |w: &str| {
+        let name = w.split('=').next().unwrap_or(w);
+        a.get_long_and_visible_aliases()
+            .is_some_and(|l| l.contains(&name))
     };
-    let given = |a: &clap::Arg| {
-        !a.is_positional() && m.value_source(a.get_id().as_str()) == Some(ValueSource::CommandLine)
+    let short = |c: char| {
+        a.get_short_and_visible_aliases()
+            .is_some_and(|s| s.contains(&c))
     };
-    cmd.mut_subcommand(name, |sub| {
-        sub.mut_args(|a| if given(&a) { a.hide(true) } else { a })
+    words.iter().any(|w| match w.strip_prefix("--") {
+        Some(w) => long(w),
+        None => w
+            .strip_prefix('-')
+            .and_then(|w| w.chars().next())
+            .is_some_and(short),
     })
 }
 
@@ -124,13 +208,13 @@ pub fn script(shell: InitShell) -> Result<String> {
         // clap_complete's bash registration inserts candidates as is; -o filenames makes bash quote them.
         InitShell::Bash => format!(
             "{BASH_ZSH_WRAPPER}{}",
-            registration(&Bash)?.replace("complete -o ", "complete -o filenames -o ")
+            registration(&Fresh(&Bash))?.replace("complete -o ", "complete -o filenames -o ")
         ),
         InitShell::Zsh => format!(
             "{BASH_ZSH_WRAPPER}{ZSH_COMPDEF_OPEN}{}{ZSH_COMPDEF_CLOSE}",
-            registration(&Zsh)?.replace(ZSH_ADD_VALUES, ZSH_ADD_VALUES_QUOTED)
+            registration(&Fresh(&Zsh))?.replace(ZSH_ADD_VALUES, ZSH_ADD_VALUES_QUOTED)
         ),
-        InitShell::Fish => format!("{FISH}{}", registration(&Fish)?),
+        InitShell::Fish => format!("{FISH}{}", registration(&Fresh(&Fish))?),
     })
 }
 

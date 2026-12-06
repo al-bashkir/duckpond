@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Tab completion leaves out a flag that is already on the line in all cases. In 0.2.1,
+  flags came back after `--help`, an unknown flag or a bad value, and when every flag of
+  the command was given (`create --gpg --help` offered `--gpg` and `--help` again).
+  `--help` itself is now left out once given.
+
 ## [0.2.1] - 2026-12-06
 
 ### Security
