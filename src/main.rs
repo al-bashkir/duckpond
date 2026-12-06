@@ -47,7 +47,14 @@ fn run(command: Command) -> Result<()> {
 }
 
 fn main() {
+    let args: Vec<_> = std::env::args_os().collect();
+    if init::registration_request(std::env::var_os(init::VAR).as_deref(), &args) {
+        eprintln!("duckpond: error: set up completion with `duckpond init SHELL`");
+        std::process::exit(2);
+    }
     CompleteEnv::with_factory(cli::command)
+        .var(init::VAR)
+        .shells(init::SHELLS)
         .completer(init::NAME)
         .complete();
     let cli = Cli::from_arg_matches(&cli::command().get_matches()).unwrap_or_else(|e| e.exit());

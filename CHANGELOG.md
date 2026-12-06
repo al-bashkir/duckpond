@@ -15,6 +15,10 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `load --shell fish` quotes values the same way as the default output. Before, a value
   with `\'` ran as code when bash or zsh evaluated the fish output, for example
   `duckpond load P --shell fish` typed in bash with the `init` wrapper.
+- Only `duckpond init SHELL` sets up completion. `COMPLETE=bash duckpond` (the generic
+  clap way) printed a script without the quoting that `init` adds, so TAB inserted a file
+  name such as `out.env;cmd` as code. It now fails with a hint. Completion for PowerShell
+  and Elvish, which `init` never supported, is off.
 
 ## [0.2.0] - 2026-11-28
 
