@@ -825,14 +825,43 @@ fn completion_script_calls_duckpond_by_name() {
     };
     let call = ". ./reg.bash; COMP_WORDS=(duckpond lis); COMP_CWORD=1; COMP_TYPE=9
         _clap_complete_duckpond duckpond lis duckpond; printf %s \"${COMPREPLY[*]}\"";
-    for (how, script) in [
-        ("init bash", print(&["init", "bash"], "")),
-        ("COMPLETE=bash", print(&[], "bash")),
-    ] {
-        fs::write(e.cwd().join("reg.bash"), script).unwrap();
-        let o = run_in_shell(&e, "bash", call);
-        assert!(!e.cwd().join("PWNED").exists(), "{how}: argv[0] ran");
-        assert_eq!(o.stdout, "list", "{how}: {}", o.stderr);
+    fs::write(e.cwd().join("reg.bash"), print(&["init", "bash"], "")).unwrap();
+    let o = run_in_shell(&e, "bash", call);
+    assert!(!e.cwd().join("PWNED").exists(), "argv[0] ran");
+    assert_eq!(o.stdout, "list", "{}", o.stderr);
+}
+
+/// clap prints its own registration for `COMPLETE=SHELL duckpond`, without the quoting that
+/// `init` adds (bash `-o filenames`, zsh double quotes), and it has adapters for PowerShell
+/// and Elvish that `init` does not patch. Only `init` registers; only bash, zsh and fish complete.
+#[test]
+fn completion_is_registered_only_by_init() {
+    let e = Env::new();
+    for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
+        for args in [&[][..], &["--"], &["load", "x"]] {
+            let mut c = e.command(env!("CARGO_BIN_EXE_duckpond"));
+            c.env("COMPLETE", shell).args(args);
+            let o = run(c, "");
+            assert_eq!(o.code, 2, "{shell} {args:?}: {}", o.stdout);
+            assert_eq!(o.stdout, "", "{shell} {args:?}");
+            assert!(o.stderr.contains("duckpond init"), "{shell}: {}", o.stderr);
+        }
+    }
+    for shell in ["powershell", "pwsh", "elvish"] {
+        let mut c = e.command(env!("CARGO_BIN_EXE_duckpond"));
+        c.env("COMPLETE", shell).args(["--", "duckpond", "lis"]);
+        let o = run(c, "");
+        assert_ne!(o.code, 0, "{shell}: {}", o.stdout);
+        assert_eq!(o.stdout, "", "{shell}");
+    }
+    // init's own scripts pass the words after `--`, and get candidates (zsh and fish add a
+    // description after `:` or a tab).
+    for shell in ["bash", "zsh", "fish"] {
+        let found = complete(&e, shell, &["lis"]);
+        assert!(
+            found.iter().any(|c| c.starts_with("list")),
+            "{shell}: {found:?}"
+        );
     }
 }
 
