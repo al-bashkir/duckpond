@@ -38,12 +38,14 @@ const ZSH_COMPDEF_CLOSE: &str = "fi\n";
 const ZSH_ADD_VALUES: &str = "        [[ -n $other ]] && _describe -V 'values' other\n";
 /// A value with a space goes in double quotes instead, if the word has no quote or backslash
 /// yet (zsh matches a `-Q` value against the word as typed) and all the value's characters
-/// are literal in double quotes (a file name may hold `$` or a backtick).
+/// are literal in double quotes (a file name may hold `$` or a backtick). ASCII ranges, not
+/// `[:alnum:]`: zsh reads the value in the user's locale, and a GBK or Big5 letter can end in
+/// the byte of a backtick.
 const ZSH_ADD_VALUES_QUOTED: &str = r#"        local -a quoted=() plain=()
         for completion in $other; do
             value="${completion%%:*}"
             if [[ -z $compstate[quote] && $PREFIX != *\\* && $value == *' '* &&
-                $value != *[^[:alnum:]\ ._@+/-]* ]]; then
+                $value != *[^A-Za-z0-9\ ._@+/-]* ]]; then
                 quoted+=("$completion")
             else
                 plain+=("$completion")

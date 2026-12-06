@@ -19,6 +19,9 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   clap way) printed a script without the quoting that `init` adds, so TAB inserted a file
   name such as `out.env;cmd` as code. It now fails with a hint. Completion for PowerShell
   and Elvish, which `init` never supported, is off.
+- zsh: TAB puts a name in double quotes only if it is plain ASCII. In a GBK or Big5
+  locale, a CJK letter can end in the byte of a backtick, so a crafted file name went into
+  double quotes with a live command substitution.
 
 ## [0.2.0] - 2026-11-28
 

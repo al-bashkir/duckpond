@@ -737,16 +737,53 @@ fn completion_reads_a_quoted_word() {
 
 /// Types `line` and TAB in an interactive zsh with `init zsh` loaded; returns the line after TAB.
 fn zsh_tab(e: &Env, line: &str) -> String {
+    zsh_tab_with(e, "", line)
+}
+
+/// `zsh_tab`, with `env` (such as `LC_ALL=zh_CN.gbk `) before the interactive zsh.
+fn zsh_tab_with(e: &Env, env: &str, line: &str) -> String {
     let script = r#"rm -f buf; zmodload zsh/zpty
-zpty z 'zsh -f -i'
+zpty z '@ENV@zsh -f -i'
 zpty -w z 'autoload -Uz compinit; compinit -u -D; eval "$(duckpond init zsh)"
 dump() { print -rn -- "$BUFFER" > buf; exit }; zle -N dump; bindkey "^X" dump'
 zpty -w -n z '@LINE@'$'\t\x18'
 for i in {1..100}; do [[ -e buf ]] && break; sleep 0.1; done
 zpty -d z; cat buf"#;
-    let o = run_in_shell(e, "zsh", &script.replace("@LINE@", line));
+    let script = script.replace("@ENV@", env).replace("@LINE@", line);
+    let o = run_in_shell(e, "zsh", &script);
     assert_eq!(o.code, 0, "{line}: {}", o.stderr);
     o.stdout
+}
+
+/// In GBK and Big5 a letter can end in the byte of a backtick, so a locale-aware `[:alnum:]`
+/// passed it and the name went into double quotes, where zsh still reads that byte as a
+/// backtick: Enter ran the command. Such a name must keep zsh's own quoting.
+#[test]
+fn zsh_double_quotes_only_ascii_names() {
+    if !usable("zsh") {
+        return;
+    }
+    let installed = Command::new("locale").arg("-a").output();
+    let installed = installed.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    let mut e = Env::new();
+    e.ok(&["create", "Openly"], "");
+    e.pass = None;
+    // GBK reads U+4E01 (E4 B8 81) and a backtick as [E4 B8][81 60]; Big5 does the same with U+4E24.
+    for (locale, prefix, letter) in [("zh_CN.gbk", "g", '丁'), ("zh_TW.big5", "b", '两')] {
+        if !installed
+            .as_ref()
+            .is_ok_and(|l| l.lines().any(|x| x == locale))
+        {
+            eprintln!("skip {locale}: not installed");
+            continue;
+        }
+        let name = format!("{prefix}{letter}`touch PWNED {letter}`");
+        fs::write(e.cwd().join(&name), "").unwrap();
+        let line = format!("duckpond export Openly -o {prefix}");
+        let got = zsh_tab_with(&e, &format!("LC_ALL={locale} "), &line);
+        assert!(!got.contains('"'), "{locale}: {got}");
+        assert!(got.contains(r"touch\ PWNED\ "), "{locale}: {got}");
+    }
 }
 
 /// zsh writes a name with a space in double quotes, as a user would type it. A word the user
