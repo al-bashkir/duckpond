@@ -37,6 +37,15 @@ fn foreign_owner(dir_owner: u32, me: u32) -> bool {
     dir_owner != me && dir_owner != 0
 }
 
+/// `ours` is a file the user just made: std has no getuid.
+fn check_owner(dir: &Path, ours: &std::fs::File) -> Result<()> {
+    if foreign_owner(std::fs::metadata(dir)?.uid(), ours.metadata()?.uid()) {
+        let dir = dir.display();
+        return Err(format!("{dir} belongs to another user: write in your own directory").into());
+    }
+    Ok(())
+}
+
 /// Atomic write: temp file (0600) in the same directory, fsync, then rename. The directory must
 /// be the user's or root's; the check runs before any byte is written.
 pub fn write_atomic(path: &Path, bytes: &[u8], clobber: bool) -> Result<()> {
@@ -45,14 +54,14 @@ pub fn write_atomic(path: &Path, bytes: &[u8], clobber: bool) -> Result<()> {
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-    // The new file is ours: std has no getuid.
-    let me = tmp.as_file().metadata()?.uid();
-    if foreign_owner(std::fs::metadata(parent)?.uid(), me) {
-        let dir = parent.display();
-        return Err(format!("{dir} belongs to another user: write in your own directory").into());
-    }
+    check_owner(parent, tmp.as_file())?;
     tmp.write_all(bytes)?;
     tmp.as_file().sync_all()?;
+    persist(tmp, path, clobber)
+}
+
+/// Renames the temp file to `path`. Without `clobber`, an existing `path` is an error.
+fn persist(tmp: tempfile::NamedTempFile, path: &Path, clobber: bool) -> Result<()> {
     if clobber {
         tmp.persist(path).map_err(|e| e.error)?;
         return Ok(());
