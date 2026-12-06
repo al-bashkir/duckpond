@@ -25,6 +25,9 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Usage errors (an unknown argument, an invalid name) show control characters escaped,
   like the other error messages. Before, `duckpond import P *.env` with a crafted second
   file name sent its escape sequences to the terminal.
+- The GPG key menu of `create --gpg` shows control characters in key user IDs escaped.
+  gpg quotes only ASCII controls, so a C1 control (such as U+009B) in an imported key's
+  user ID reached the terminal.
 
 ## [0.2.0] - 2026-11-28
 

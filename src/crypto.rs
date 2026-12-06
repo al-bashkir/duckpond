@@ -135,10 +135,13 @@ pub struct SecretKey {
     pub uid: String,
 }
 
+/// The picker label. The user ID comes from whoever made the key (an imported key too), and gpg
+/// quotes only bytes below 0x20 in its listing.
 impl std::fmt::Display for SecretKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let short = self.fingerprint.len().saturating_sub(16);
-        write!(f, "{} [{}]", self.uid, &self.fingerprint[short..])
+        let uid = crate::vars::escape(&self.uid);
+        write!(f, "{uid} [{}]", &self.fingerprint[short..])
     }
 }
 
@@ -312,5 +315,17 @@ uid:r::::1795351498::00::Revoked <rev@example.invalid>::::::::::0:
         assert_eq!(parse_enc_to(dup), ["AAAA", "BBBB"]);
         assert!(parse_enc_to("[GNUPG:] ENC_TO\n").is_empty());
         assert!(parse_enc_to("[GNUPG:] ENC_TO \n").is_empty());
+    }
+
+    /// The picker draws this text on the terminal. gpg quotes only bytes below 0x20 in the
+    /// listing, so a UTF-8 C1 control in a user ID (CSI is U+009B) gets this far.
+    #[test]
+    fn picker_label_escapes_control_characters() {
+        let key = SecretKey {
+            fingerprint: "717E27AC3AA440C6BB05F2E4226559A181480696".into(),
+            uid: "Eve \u{9b}2J\u{9d}0;T\u{9c} <eve@example.invalid>".into(),
+        };
+        let want = "Eve \\u{9b}2J\\u{9d}0;T\\u{9c} <eve@example.invalid> [226559A181480696]";
+        assert_eq!(key.to_string(), want);
     }
 }
