@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- `load` also refuses a non-number in zsh settings that zsh reads as numbers later:
+  `PERIOD`, `TMOUT`, `BAUD`, `REPORTTIME`, `REPORTMEMORY`, `DIRSTACKSIZE`, `LOGCHECK`
+  and `ZFTP_TMOUT`. zsh evaluated such an imported value as arithmetic before the next
+  prompt, and that could run commands. A plain decimal such as `REPORTTIME=0.5` still loads.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added
