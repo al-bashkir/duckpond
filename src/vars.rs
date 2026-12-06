@@ -185,10 +185,13 @@ fn quote(value: &str, shell: Shell) -> String {
     }
 }
 
-/// bash 5.3 and zsh 5.9 evaluate text assigned to these parameters as arithmetic, and a
-/// subscript in it runs command substitution, whatever the quoting.
-const SHELL_INTEGERS: &[&str] = &[
+/// bash 5.3 and zsh 5.9 evaluate the text of these parameters as arithmetic, when it is assigned
+/// or when zsh reads it as a number (before a prompt, in the line editor, after a command, on
+/// pushd), and a subscript in it runs command substitution, whatever the quoting.
+const SHELL_NUMBERS: &[&str] = &[
+    "BAUD",
     "COLUMNS",
+    "DIRSTACKSIZE",
     "EGID",
     "ERRNO",
     "EUID",
@@ -199,32 +202,42 @@ const SHELL_INTEGERS: &[&str] = &[
     "KEYTIMEOUT",
     "LINES",
     "LISTMAX",
+    "LOGCHECK",
     "MAILCHECK",
     "OPTIND",
+    "PERIOD",
     "RANDOM",
+    "REPORTMEMORY",
+    "REPORTTIME",
     "SAVEHIST",
     "SECONDS",
     "SHLVL",
     "SRANDOM",
+    "TMOUT",
     "TRY_BLOCK_ERROR",
     "TRY_BLOCK_INTERRUPT",
     "UID",
+    "ZFTP_TMOUT",
     "ZLE_RPROMPT_INDENT",
 ];
 
-fn plain_integer(v: &str) -> bool {
-    let digits = v.strip_prefix('-').unwrap_or(v);
-    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+/// Digits with an optional sign and fraction (zsh takes `REPORTTIME=0.5`): no subscript fits.
+fn plain_number(v: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let v = v.strip_prefix('-').unwrap_or(v);
+    match v.split_once('.') {
+        Some((whole, fraction)) => digits(whole) && digits(fraction),
+        None => digits(v),
+    }
 }
 
-/// Shell code for `eval`. sh output refuses a shell integer parameter that holds more than a number.
+/// Shell code for `eval`. sh output refuses a shell number parameter that holds more than a number.
 pub fn exports(vars: &Vars, shell: Shell) -> Result<String> {
-    let unsafe_int = |(n, v): &(&VarName, &Var)| {
-        SHELL_INTEGERS.contains(&n.as_ref()) && !plain_integer(&v.value)
-    };
-    if let (Shell::Sh, Some((n, _))) = (shell, vars.0.iter().find(unsafe_int)) {
+    let unsafe_number =
+        |(n, v): &(&VarName, &Var)| SHELL_NUMBERS.contains(&n.as_ref()) && !plain_number(&v.value);
+    if let (Shell::Sh, Some((n, _))) = (shell, vars.0.iter().find(unsafe_number)) {
         return Err(
-            format!("{n} is an integer in bash and zsh: its value must be a plain number").into(),
+            format!("{n} is a number in bash or zsh: its value must be a plain number").into(),
         );
     }
     let line = |(n, v): (&VarName, &Var)| match shell {
@@ -616,11 +629,21 @@ mod tests {
 
     #[test]
     fn sh_integer_names_take_only_plain_numbers() {
-        for ok in ["0", "42", "-5000"] {
+        for ok in ["0", "42", "-5000", "0.5", "-1.25"] {
             let v = vars(&[("SHLVL", ok), ("PLAIN", "x[$(y)]")]);
             assert!(exports(&v, Shell::Sh).is_ok(), "{ok}");
         }
-        for bad in ["", "-", "5a", "+5", "1 ", "PPID[$(x)1]"] {
+        for bad in [
+            "",
+            "-",
+            "5a",
+            "+5",
+            "1 ",
+            "1.",
+            ".5",
+            "1.2.3",
+            "PPID[$(x)1]",
+        ] {
             let v = vars(&[("SHLVL", bad)]);
             let msg = err(exports(&v, Shell::Sh));
             assert!(msg.contains("SHLVL"), "{bad:?}: {msg}");

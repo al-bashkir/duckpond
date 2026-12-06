@@ -437,6 +437,36 @@ fn load_refuses_arithmetic_in_shell_integer_names() {
     );
 }
 
+/// zsh also evaluates these as arithmetic when it reads them as numbers (before a prompt, in
+/// the line editor, after a command, on pushd) or keeps them as module integers.
+#[test]
+fn load_refuses_arithmetic_in_zsh_numeric_settings() {
+    let e = Env::new();
+    for name in [
+        "BAUD",
+        "DIRSTACKSIZE",
+        "LOGCHECK",
+        "PERIOD",
+        "REPORTMEMORY",
+        "REPORTTIME",
+        "TMOUT",
+        "ZFTP_TMOUT",
+    ] {
+        e.ok(&["create", name], "");
+        let hostile = format!("{name}=PPID[$(touch PWNED)0]\n");
+        e.ok(&["import", name, "-"], &hostile);
+        let err = e.fail(&["load", name], "", &["PWNED"]);
+        assert!(err.contains(name), "{err}");
+        e.ok(&["import", name, "-"], &format!("{name}=60\n"));
+        let want = format!("export {name}='60'\n");
+        assert_eq!(e.ok(&["load", name], "").stdout, want);
+    }
+    // zsh takes a fraction of a second here.
+    e.ok(&["import", "REPORTTIME", "-"], "REPORTTIME=0.5\n");
+    let want = "export REPORTTIME='0.5'\n";
+    assert_eq!(e.ok(&["load", "REPORTTIME"], "").stdout, want);
+}
+
 /// Errors carry names from the command line (a glob can pass a crafted file name): the
 /// terminal must not act on control characters in them, and a line feed must not start a fake line.
 #[test]
