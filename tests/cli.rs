@@ -320,7 +320,7 @@ fn load_and_unload_text() {
     e.ok(&["create", "P"], "");
     e.ok(&["import", "P", "-"], "A=plain\nB=it's\nC=back\\slash\n");
     let sh = "export A='plain'\nexport B='it'\\''s'\nexport C='back'\\\\'slash'\n";
-    let fish = "set -gx A 'plain'\nset -gx B 'it\\'s'\nset -gx C 'back\\\\slash'\n";
+    let fish = "set -gx A 'plain'\nset -gx B 'it'\\''s'\nset -gx C 'back'\\\\'slash'\n";
     assert_eq!(e.ok(&["load", "P"], "").stdout, sh);
     assert_eq!(e.ok(&["load", "P", "--shell", "sh"], "").stdout, sh);
     assert_eq!(e.ok(&["load", "P", "--shell", "fish"], "").stdout, fish);
@@ -403,6 +403,23 @@ fn default_load_output_is_safe_in_fish() {
             "{script}: ran injected code"
         );
         assert_eq!(o.stdout, HOSTILE, "{script}: {}", o.stderr);
+    }
+}
+
+/// `--shell fish` output can reach bash or zsh too: a wrong flag, which the bash/zsh wrapper
+/// passes on to eval. Every value must stay data there.
+#[test]
+fn fish_load_output_is_data_in_bash_and_zsh() {
+    let e = Env::new();
+    e.ok(&["create", "P"], "");
+    e.ok(&["set", "P", "V"], HOSTILE);
+    for shell in ["zsh", "bash"] {
+        if !usable(shell) {
+            continue;
+        }
+        let script = format!(r#"eval "$(duckpond init {shell})"; duckpond load P --shell fish"#);
+        run_in_shell(&e, shell, &script);
+        assert!(!e.cwd().join("PWNED").exists(), "{shell} ran injected code");
     }
 }
 

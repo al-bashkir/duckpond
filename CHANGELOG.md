@@ -12,6 +12,9 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `PERIOD`, `TMOUT`, `BAUD`, `REPORTTIME`, `REPORTMEMORY`, `DIRSTACKSIZE`, `LOGCHECK`
   and `ZFTP_TMOUT`. zsh evaluated such an imported value as arithmetic before the next
   prompt, and that could run commands. A plain decimal such as `REPORTTIME=0.5` still loads.
+- `load --shell fish` quotes values the same way as the default output. Before, a value
+  with `\'` ran as code when bash or zsh evaluated the fish output, for example
+  `duckpond load P --shell fish` typed in bash with the `init` wrapper.
 
 ## [0.2.0] - 2026-11-28
 

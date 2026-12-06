@@ -170,19 +170,15 @@ pub fn check_terminal_safe(text: &str) -> Result<()> {
     Ok(())
 }
 
-fn quote(value: &str, shell: Shell) -> String {
-    match shell {
-        // Quote and backslash go outside the single quotes, as \' and \\: sh, bash, zsh and
-        // fish then read the same value (fish treats \' and \\ inside single quotes as escapes).
-        Shell::Sh => {
-            let outside = |c: char| match c {
-                '\'' | '\\' => format!("'\\{c}'"),
-                c => c.to_string(),
-            };
-            format!("'{}'", value.chars().map(outside).collect::<String>())
-        }
-        Shell::Fish => format!("'{}'", value.replace('\\', "\\\\").replace('\'', "\\'")),
-    }
+/// Quote and backslash go outside the single quotes, as \' and \\: sh, bash, zsh and fish then
+/// read the same value (fish treats \' and \\ inside single quotes as escapes), so the output of
+/// either dialect stays data in every shell that evaluates it.
+fn quote(value: &str) -> String {
+    let outside = |c: char| match c {
+        '\'' | '\\' => format!("'\\{c}'"),
+        c => c.to_string(),
+    };
+    format!("'{}'", value.chars().map(outside).collect::<String>())
 }
 
 /// bash 5.3 and zsh 5.9 evaluate the text of these parameters as arithmetic, when it is assigned
@@ -241,8 +237,8 @@ pub fn exports(vars: &Vars, shell: Shell) -> Result<String> {
         );
     }
     let line = |(n, v): (&VarName, &Var)| match shell {
-        Shell::Sh => format!("export {n}={}\n", quote(&v.value, shell)),
-        Shell::Fish => format!("set -gx {n} {}\n", quote(&v.value, shell)),
+        Shell::Sh => format!("export {n}={}\n", quote(&v.value)),
+        Shell::Fish => format!("set -gx {n} {}\n", quote(&v.value)),
     };
     Ok(vars.0.iter().map(line).collect())
 }
@@ -623,7 +619,7 @@ mod tests {
         let v = vars(&[("A", "it's"), ("B", "a\\b"), ("C", "l1\nl2"), ("D", "$(x)")]);
         assert_eq!(
             exports(&v, Shell::Fish).unwrap(),
-            "set -gx A 'it\\'s'\nset -gx B 'a\\\\b'\nset -gx C 'l1\nl2'\nset -gx D '$(x)'\n"
+            "set -gx A 'it'\\''s'\nset -gx B 'a'\\\\'b'\nset -gx C 'l1\nl2'\nset -gx D '$(x)'\n"
         );
     }
 
