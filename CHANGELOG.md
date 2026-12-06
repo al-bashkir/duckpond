@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-06
+
 ### Fixed
 
 - Tab completion leaves out a flag that is already on the line in all cases. In 0.2.1,
@@ -125,7 +127,8 @@ First release.
 - `launch` removes `DUCKPOND_PASSPHRASE` from the child's environment.
 - Store directory mode 0700, profile files mode 0600, atomic writes.
 
-[Unreleased]: https://github.com/al-bashkir/duckpond/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/al-bashkir/duckpond/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/al-bashkir/duckpond/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/al-bashkir/duckpond/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/al-bashkir/duckpond/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/al-bashkir/duckpond/compare/v0.1.2...v0.1.3
