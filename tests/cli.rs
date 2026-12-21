@@ -454,6 +454,21 @@ fn load_refuses_arithmetic_in_shell_integer_names() {
     );
 }
 
+/// bash stops the whole `eval` at a number it cannot read, such as a fraction or 08 (octal):
+/// `load` must refuse it, or the shell keeps only a part of the profile.
+#[test]
+fn load_is_never_cut_short_by_a_number() {
+    let e = Env::new();
+    for name in ["HISTCMD", "MAILCHECK", "OPTIND", "SRANDOM"] {
+        e.ok(&["create", name], "");
+        for bad in ["0.5", "08"] {
+            e.ok(&["import", name, "-"], &format!("A=1\n{name}={bad}\n"));
+            let err = e.fail(&["load", name], "", &[]);
+            assert!(err.contains(name), "{err}");
+        }
+    }
+}
+
 /// zsh also evaluates these as arithmetic when it reads them as numbers (before a prompt, in
 /// the line editor, after a command, on pushd) or keeps them as module integers.
 #[test]

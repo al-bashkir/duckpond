@@ -217,24 +217,29 @@ const SHELL_NUMBERS: &[&str] = &[
     "ZLE_RPROMPT_INDENT",
 ];
 
-/// Digits with an optional sign and fraction (zsh takes `REPORTTIME=0.5`): no subscript fits.
-fn plain_number(v: &str) -> bool {
+/// Digits with an optional sign: no subscript fits. No leading zero (octal in bash) and no
+/// fraction: bash stops the whole `eval` at `08` or `0.5`. Only zsh reads REPORTTIME, and it
+/// takes `0.5` there.
+fn plain_number(name: &str, v: &str) -> bool {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let whole = |s: &str| digits(s) && (s == "0" || !s.starts_with('0'));
     let v = v.strip_prefix('-').unwrap_or(v);
     match v.split_once('.') {
-        Some((whole, fraction)) => digits(whole) && digits(fraction),
-        None => digits(v),
+        Some((w, fraction)) => name == "REPORTTIME" && whole(w) && digits(fraction),
+        None => whole(v),
     }
 }
 
 /// Shell code for `eval`. sh output refuses a shell number parameter that holds more than a number.
 pub fn exports(vars: &Vars, shell: Shell) -> Result<String> {
-    let unsafe_number =
-        |(n, v): &(&VarName, &Var)| SHELL_NUMBERS.contains(&n.as_ref()) && !plain_number(&v.value);
+    let unsafe_number = |(n, v): &(&VarName, &Var)| {
+        SHELL_NUMBERS.contains(&n.as_ref()) && !plain_number(n.as_ref(), &v.value)
+    };
     if let (Shell::Sh, Some((n, _))) = (shell, vars.0.iter().find(unsafe_number)) {
-        return Err(
-            format!("{n} is a number in bash or zsh: its value must be a plain number").into(),
-        );
+        return Err(format!(
+            "{n} is a number in bash or zsh: its value must be a plain number, such as 60"
+        )
+        .into());
     }
     let line = |(n, v): (&VarName, &Var)| match shell {
         Shell::Sh => format!("export {n}={}\n", quote(&v.value)),
@@ -625,11 +630,20 @@ mod tests {
 
     #[test]
     fn sh_integer_names_take_only_plain_numbers() {
-        for ok in ["0", "42", "-5000", "0.5", "-1.25"] {
+        for ok in ["0", "42", "-5000"] {
             let v = vars(&[("SHLVL", ok), ("PLAIN", "x[$(y)]")]);
             assert!(exports(&v, Shell::Sh).is_ok(), "{ok}");
         }
+        for ok in ["5", "0.5", "10.25"] {
+            assert!(exports(&vars(&[("REPORTTIME", ok)]), Shell::Sh).is_ok());
+        }
+        for bad in ["08", "00.5", "1.", "1.2.3", "1.[$(x)]"] {
+            assert!(exports(&vars(&[("REPORTTIME", bad)]), Shell::Sh).is_err());
+        }
         for bad in [
+            "0.5",
+            "08",
+            "-08",
             "",
             "-",
             "5a",
