@@ -6,6 +6,21 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- macOS: `export -o` and the store also refuse a directory inside another user's directory.
+  Your own directory there takes the inheritable ACL entries of the outer one, so that user
+  could read the exported secrets. On all systems a symlink in the path is now resolved once,
+  so it cannot change between the owner check and the write.
+- `serde_json` 1.0.157 (RUSTSEC-2026-0649, -0650, -0659) and `p521` 0.14.1
+  (RUSTSEC-2026-0662). duckpond was not affected: it does not use the faulty functions.
+
+### Fixed
+
+- `load` refuses a leading zero or a fraction in a variable that bash or zsh reads as a
+  number (`OPTIND=0.5`, `MAILCHECK=08`). bash stopped there and set only a part of the
+  profile. `REPORTTIME`, which only zsh reads, still takes a fraction.
+
 ## [0.2.2] - 2026-12-06
 
 ### Fixed
