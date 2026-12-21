@@ -37,24 +37,55 @@ fn foreign_owner(dir_owner: u32, me: u32) -> bool {
     dir_owner != me && dir_owner != 0
 }
 
-/// `ours` is a file the user just made: std has no getuid.
-fn check_owner(dir: &Path, ours: &std::fs::File) -> Result<()> {
-    if foreign_owner(std::fs::metadata(dir)?.uid(), ours.metadata()?.uid()) {
-        let dir = dir.display();
-        return Err(format!("{dir} belongs to another user: write in your own directory").into());
+/// How many directories to check, from the file's own up. macOS: all, because a directory made
+/// inside another user's directory takes its ACL entries too. Elsewhere mode 0600 holds.
+const OWNER_LEVELS: usize = if cfg!(target_os = "macos") {
+    usize::MAX
+} else {
+    1
+};
+
+/// The first of `levels` directories, from `dir` up, that belongs to another user.
+fn foreign_dir(
+    dir: &Path,
+    levels: usize,
+    me: u32,
+    owner: impl Fn(&Path) -> std::io::Result<u32>,
+) -> std::io::Result<Option<&Path>> {
+    for d in dir.ancestors().take(levels) {
+        if foreign_owner(owner(d)?, me) {
+            return Ok(Some(d));
+        }
     }
-    Ok(())
+    Ok(None)
+}
+
+/// `dir` has no symlinks. `ours` is a file the user just made: std has no getuid.
+fn check_owner(dir: &Path, ours: &std::fs::File) -> Result<()> {
+    let owner = |d: &Path| Ok(std::fs::metadata(d)?.uid());
+    match foreign_dir(dir, OWNER_LEVELS, ours.metadata()?.uid(), owner)? {
+        Some(d) => Err(format!(
+            "{} belongs to another user: write in your own directory",
+            d.display()
+        )
+        .into()),
+        None => Ok(()),
+    }
 }
 
 /// Atomic write: temp file (0600) in the same directory, fsync, then rename. The directory must
-/// be the user's or root's; the check runs before any byte is written.
+/// be the user's or root's; the check runs before any byte is written. Symlinks are resolved
+/// once, so the file and the check cannot get two different directories.
 pub fn write_atomic(path: &Path, bytes: &[u8], clobber: bool) -> Result<()> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-    check_owner(parent, tmp.as_file())?;
+    let dir = parent
+        .canonicalize()
+        .map_err(|e| format!("cannot write in {}: {e}", parent.display()))?;
+    let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
+    check_owner(&dir, tmp.as_file())?;
     tmp.write_all(bytes)?;
     tmp.as_file().sync_all()?;
     persist(tmp, path, clobber)
@@ -168,6 +199,33 @@ mod tests {
         assert!(!foreign_owner(0, 1000), "root's, such as /tmp");
         assert!(foreign_owner(1001, 1000), "another user's");
         assert!(foreign_owner(1000, 0), "root writes in a user's directory");
+    }
+
+    /// Our own directory inside another user's: the outer owner's macOS ACL entries reach it.
+    #[test]
+    fn foreign_dir_looks_up_the_path() {
+        let owner = |d: &Path| match d.to_str() {
+            Some("/shared/eve") => Ok(1001),
+            Some("/shared/eve/mine") => Ok(1000),
+            _ => Ok(0),
+        };
+        let find = |dir, levels| foreign_dir(Path::new(dir), levels, 1000, owner).unwrap();
+        let eve = Some(Path::new("/shared/eve"));
+        assert_eq!(find("/shared/eve/mine", usize::MAX), eve);
+        assert_eq!(find("/shared/eve", 1), eve);
+        assert_eq!(find("/shared/eve/mine", 1), None);
+        assert_eq!(find("/shared", usize::MAX), None);
+    }
+
+    #[test]
+    fn write_atomic_follows_a_symlinked_directory() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir(t.path().join("real")).unwrap();
+        std::os::unix::fs::symlink("real", t.path().join("link")).unwrap();
+        write_atomic(&t.path().join("link/out.env"), b"x", false).unwrap();
+        assert_eq!(std::fs::read(t.path().join("real/out.env")).unwrap(), b"x");
+        let err = write_atomic(&t.path().join("none/out.env"), b"x", false).unwrap_err();
+        assert!(err.to_string().contains("none: No such file"), "{err}");
     }
 
     fn pn(s: &str) -> ProfileName {
