@@ -137,13 +137,17 @@ so secrets do not land in your scrollback by mistake.
 - `load` refuses a profile in which a variable that bash or zsh reads as a number
   (`OPTIND`, `HISTSIZE`, `SHLVL`, `PERIOD`, `TMOUT` and others) holds anything but a plain
   number. These shells evaluate such a value as arithmetic, when it is set or later (zsh:
-  before a prompt, after a command, on `pushd`), and that can run commands. A variable that
-  you declare as an integer in your own shell rc file is not on this list.
+  before a prompt, after a command, on `pushd`), and that can run commands. A leading zero
+  or a fraction is refused too (only `REPORTTIME` takes a fraction), because bash can stop
+  there and set only a part of the profile. A variable that you declare as an integer in
+  your own shell rc file is not on this list.
 - Dotenv import/export is raw `NAME=value` per line (Docker `--env-file` rules: no quote
   removal). Export refuses values that contain line breaks.
 - `export -o` and the store write files only in a directory that belongs to you or to
   root. The owner of a directory can give others access to new files in it (on macOS, an
-  inherited ACL entry is not limited by mode 0600).
+  inherited ACL entry is not limited by mode 0600). On macOS this applies to every directory
+  above it too. A directory that you made inside another user's directory and then moved out
+  keeps the inherited entries, and duckpond does not see that.
 
 ## Glossary
 
