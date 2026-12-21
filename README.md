@@ -19,7 +19,7 @@ else too.
 ## Install
 
 ```sh
-brew install al-bashkir/tools/duckpond
+brew install al-bashkir/tap/duckpond
 ```
 
 Or build from source:
